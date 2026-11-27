@@ -9,11 +9,10 @@
 from ..helpers import Colors, draw_square, GAME_OVER_EVENT, OFFSET
 
 from .coordinate import Coordinate
-from .game_object import GameObject
 
 import pygame
 
-class Snake(GameObject):
+class Snake:
     """
     Represents the snake object in the AI Snake game.
     """

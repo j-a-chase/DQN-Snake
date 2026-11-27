@@ -9,13 +9,12 @@
 from ..helpers import Colors, GRID_SIZE, OFFSET, draw_square
 
 from .coordinate import Coordinate
-from .game_object import GameObject
 
 import random
 import pygame
 
 # code
-class Food(GameObject):
+class Food:
     """
     Represents the food object in the game.
     """
