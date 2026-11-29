@@ -6,102 +6,94 @@
 ################################################################################
 
 # imports
-from ..helpers import Colors, draw_square, GAME_OVER_EVENT, OFFSET
-
 from .coordinate import Coordinate
-
-import pygame
+from .direction import Direction
 
 class Snake:
     """
     Represents the snake object in the AI Snake game.
     """
     def __init__(
-            self: Snake,
+            self,
             start_pos: Coordinate,
-            direction: tuple[int, int],
-            size: int = 40
+            direction: Direction
         ) -> None:
         """
         Initializer for the Snake class.
         """
-        self.size = size
-        self.body = [start_pos]
-        self._previous_body = self.body.copy()
-        self._interpolation = 1.0
+        if not (
+            isinstance(start_pos, Coordinate) and
+            isinstance(direction, Direction)
+        ):
+            raise TypeError("Invalid Arguments")
+
+        self._body: list[Coordinate] = [start_pos]
         self._direction = direction
+        self._growth_pending = 0
 
-    def move(self: Snake) -> None:
+    def move(self) -> None:
         """
-        Moves the snake in the current direction.
+        Moves the snake in the current direction, consuming available growth if
+        available.
         """
-        self._previous_body = self.body.copy()
-        new_head = self.head().translate(self._direction[0], self._direction[1])
-        if not new_head.validate():
-            pygame.event.post(pygame.event.Event(GAME_OVER_EVENT))
-            return
-        self.body = [new_head] + self.body[:-1]
+        dx, dy = self._direction.value
+        new_head = self.head.translate(dx ,dy)
+        tail = self._body.pop()
+        self._body = [new_head] + self._body
+        if self._growth_pending:
+            self._body.append(tail)
+            self._growth_pending -= 1
 
-    def draw(self: Snake, surface: pygame.Surface) -> None:
+    def grow(self) -> None:
         """
-        Draws the snake on the given surface.
-
-        :param surface: The Pygame surface on which to draw the snake.
-        :type surface: pygame.Surface
+        Increments the internal pending growth counter by 1
         """
-        for idx, segment in enumerate(self.body):
-            previous = self._previous_body[idx]
-            x = round(
-                OFFSET
-                + (previous.x + (segment.x - previous.x) * self._interpolation - 1)
-                * self.size
-            )
-            y = round(
-                OFFSET
-                + (previous.y + (segment.y - previous.y) * self._interpolation - 1)
-                * self.size
-            )
-            draw_square(surface, Colors.SNAKE, x, y, self.size)
-
-    def head(self: Snake) -> Coordinate:
-        """
-        Returns the body of the snake as a list of Coordinate instances.
-
-        :return: A list of Coordinate instances representing the snake's body.
-        :rtype: list[Coordinate]
-        """
-        return self.body[0]
-
-    def extend(self: Snake) -> None:
-        """
-        Extends the Snake by one segment.
-        """
-        tail = self._previous_body[-1]
-        self.body.append(tail)
-        self._previous_body.append(tail)
+        self._growth_pending += 1
 
     @property
-    def direction(self: Snake):
+    def body(self) -> tuple[Coordinate, ...]:
+        """The Snake's body"""
+        return tuple(self._body)
+
+    @property
+    def head(self) -> Coordinate:
+        """The head of the Snake."""
+        return self._body[0]
+
+    @property
+    def direction(self) -> Direction:
+        """The direction the Snake is facing."""
         return self._direction
 
     @direction.setter
-    def direction(self: Snake, val: tuple[int, int]) -> None:
+    def direction(self, direction: Direction) -> None:
         """
         Sets the direction of the snake.
 
         :param direction: The new direction for the snake.
-        :type direction: tuple[int, int]
+        :type direction: Direction
         """
-        self._direction = val
+        match direction:
+            case Direction.LEFT:
+                if self._direction == Direction.RIGHT:
+                    return
+            case Direction.RIGHT:
+                if self._direction == Direction.LEFT:
+                    return
+            case Direction.UP:
+                if self._direction == Direction.DOWN:
+                    return
+            case Direction.DOWN:
+                if self._direction == Direction.UP:
+                    return
+            case _:
+                raise TypeError("Unknown Direction")
+        
+        self._direction = direction
 
-    def set_interpolation(self: Snake, alpha: float) -> None:
-        """
-        Sets the interpolation factor for the snake's rendering.
-
-        :param alpha: The new interpolation value
-        :type alpha: float
-        """
-        self._interpolation = alpha
+    @property
+    def will_grow_on_next_move(self) -> bool:
+        return self._growth_pending > 0
 
 if __name__ == '__main__':
     assert False, "This file is not intended to be run directly."
