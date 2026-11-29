@@ -6,52 +6,54 @@
 ################################################################################
 
 # imports
-from ..helpers import Colors, GRID_SIZE, OFFSET, draw_square
-
 from .coordinate import Coordinate
 
+from typing import Sequence
 import random
-import pygame
 
-# code
 class Food:
     """
     Represents the food object in the game.
     """
-    def __init__(
-            self, position: Coordinate, size: int = 40
-        ) -> None:
+    def __init__(self, position: Coordinate, rng: random.Random) -> None:
         """
         Constructor
 
         :param position: The position for the Food
         :type position: Coordinate
-        :param size: The size used to render the Food
-        :type size: int
+        :param rng: The random number generator for the Food class
+        :type rng: random.Random
         """
-        self.size = size
-        self.pos = position
+        if not (isinstance(position, Coordinate) and isinstance(rng, random.Random)):
+            raise TypeError("Invalid Arguments")
 
-    def move(self: Food) -> None:
-        """
-        Moves the food object to a random position on the grid.
-        """
-        self.pos = Coordinate(
-            random.randint(1, GRID_SIZE),
-            random.randint(1, GRID_SIZE)
-        )
-        assert self.pos.validate(), f"Position - {self.pos}"
+        self._position = position
+        self._rng = rng
 
-    def draw(self: Food, surface: pygame.Surface) -> None:
-        """
-        Draws the food at its stored position.
+    @property
+    def position(self) -> Coordinate:
+        return self._position
 
-        :param surface: The surface for the food to draw on.
-        :type surface: pygame.Surface
+    def relocate(self, available_positions: Sequence[Coordinate]) -> bool:
         """
-        x = OFFSET + (self.pos.x - 1) * self.size
-        y = OFFSET + (self.pos.y - 1) * self.size
-        draw_square(surface, Colors.FOOD, x, y, self.size)
+        Moves the food object to a random available position.
+
+        :param available_positions: A sequence of available Coordinates
+        :type available_positions: Sequence[Coordinate]
+        :return: A boolean value indicating if the Food moved or not
+        :rtype: bool
+        """
+        if not isinstance(available_positions, Sequence):
+            raise TypeError("Invalid Argument type for available_positions")
+
+        if not available_positions:
+            return False
+        
+        if not all(isinstance(x, Coordinate) for x in available_positions):
+            raise TypeError("Invalid Argument type for available_positions")
+        
+        self._position = self._rng.choice(available_positions)
+        return True
 
 if __name__ == '__main__':
     assert False, "This file is not intended to be run directly."
