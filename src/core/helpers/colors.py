@@ -2,7 +2,7 @@
 # Author: James A. Chase
 # Date: 2026-11-21
 # File: colors.py
-# Description: 
+# Description: An enum to manage the available colors for the game.
 ################################################################################
 
 # imports
