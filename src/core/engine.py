@@ -7,17 +7,19 @@
 ################################################################################
 
 # imports
-from .helpers import (
-    Colors, draw_square, draw_game_box, draw_button, WIN_SIZE, OFFSET, LW,
-    RENDER_FPS, GAME_OVER_EVENT, GAME_SPEED, State
-)
-from .objects import Snake, Coordinate, Food
-from .dataclasses import Configuration
+from .helpers import Colors, draw_square
+from .objects import Game, Direction, Coordinate
+from .enums import GameStatus
 
-from typing import Optional
-from pathlib import Path
+from typing import Optional, Final
 import pygame
-import json
+
+TILE_SIZE: Final[int] = 20
+FPS: Final[int] = 120
+MOVE_MS: Final[int] = 100 # ten cps (cells / second)
+HUD_HEIGHT: Final[int] = 50 # px
+
+class GameExit(Exception): ...
 
 class Engine:
     """
@@ -25,217 +27,195 @@ class Engine:
     Handles game logic, updates, and rendering.
     """
     def __init__(
-            self: Engine,
-            snake_pos: Coordinate = Coordinate(5, 5),
-            food_pos: Coordinate = Coordinate(8, 8)
+            self,
+            game: Game
         ) -> None:
         """
         Initializer for the Engine class.
 
-        :param snake_pos: Starting position for the snake
-        :type snake_pos: Coordinate
-        :param food_pos: Starting position for the food
-        :type food_pos: Coordinate
+        :param game: The defined Game instance for simulation.
+        :type game: Game
         """
-        self._score_path = Path("config/hss")
+        if not isinstance(game, Game):
+            raise TypeError("Invalid argument type for Engine")
 
-        self.state: State = State.START
-        self._score = 0  # Initialize the score to 0
-        self._high_score = int.from_bytes(self._score_path.read_bytes()) if self._score_path.exists() else 0
-        self._move_ms = 100
-        self._config = Configuration()
+        self._game = game
+        self._bg = Colors.DARK_BG_COLOR
+        self._fg = Colors.DARK_TXT_COLOR
 
-        pygame.init()
-        pygame.display.set_caption("DQN Snake")  # Set the window title
-        
-        self._screen = pygame.display.set_mode((WIN_SIZE, WIN_SIZE))  # Set up the game window
-        self._clock = pygame.Clock()  # Create a clock object to control the game speed
+        self._pending_direction: Optional[Direction] = None
+        self._previous_body = game.snake.body
 
-        self._bg = Colors.BG_COLOR
-        self._fg = Colors.TXT_COLOR
-
-        self._snake = Snake(snake_pos, (1, 0))
-        self._food = Food(food_pos)
-
-        self._queued_direction: Optional[tuple[int, int]] = None
-
-    def run(self: Engine) -> None:
+    def run(self) -> None:
         """
         Runs the main game loop, handling updates and rendering.
         """
-        self._load_config()
+        pygame.init()
+        pygame.display.set_caption("DQN Snake")
+        screen = pygame.display.set_mode((
+            self._game.width * TILE_SIZE,
+            self._game.height * TILE_SIZE + HUD_HEIGHT
+        ))  # set up the game window
 
-        if self._config.difficulty != "normal":
-            self._move_ms = GAME_SPEED[self._config.difficulty]
-        if self._config.theme == "dark":
-            self._bg = Colors.DARK_BG_COLOR
-            self._fg = Colors.DARK_TXT_COLOR
-
-        # (x, y, width, height)
-        self._play_btn = pygame.Rect(350, 220, 200, 60)
-        self._quit_btn = pygame.Rect(350, 310, 200, 60)
-
-        accumulator: float = 0.0
-        while True:
-            self._update()
-            tick = self._clock.tick(RENDER_FPS)
-            if self.state == State.EXIT:
-                return
-            
-            if self.state == State.RUNNING:
-                accumulator += tick
-                while accumulator >= self._move_ms:
-                    if self._queued_direction is not None:
-                        self._snake.direction = self._queued_direction
-                        self._queued_direction = None
-
-                    self._snake.move()
-                    accumulator -= self._move_ms
-                    if self._snake.head() == self._food.pos:
-                        self._score += 100
-                        if self._score > self._high_score:
-                            self._high_score = self._score
-                        self._snake.extend()
-                        self._food.move()
-                    if len(self._snake.body) > 1 and self._snake.head() in self._snake.body[1:]:
-                        self.state = State.GAME_OVER
-                        break
-
-                self._snake.set_interpolation(accumulator / self._move_ms)
-            
-            self._render()
-
-    def update_high_score(self: Engine) -> None:
-        if not (score_path := Path("config/hss")).exists():
-            score_path.write_bytes(self._high_score.to_bytes(64))
-            return
-
-        previous = int.from_bytes(score_path.read_bytes())
-        if previous < self._high_score:
-            score_path.write_bytes(self._high_score.to_bytes(64))
-
-    def _load_config(self: Engine) -> None:
-        """
-        Loads the game configuration.
-        """
         try:
-            with open(Path("config/config.json")) as cf:
-                data = json.loads(cf.read())
-                self._config.load(data)
-        except json.JSONDecodeError:
-            print("Error loading configuration data!")
-            raise
+            # create a clock object to control the game speed
+            clock = pygame.Clock()
+            # cache the game font
+            self._font = pygame.font.SysFont("Segoe UI Semibold", TILE_SIZE)
 
-    def _update(self: Engine) -> None:
+            accumulator: float = 0.0
+            while True:
+                try:
+                    self._update()
+                except GameExit:
+                    return
+                tick = clock.tick(FPS)
+                
+                if self._game.status == GameStatus.RUNNING:
+                    accumulator += tick
+                    while accumulator >= MOVE_MS:
+                        if self._pending_direction:
+                            self._game.snake.direction = self._pending_direction
+                            self._pending_direction = None
+
+                        self._previous_body = self._game.snake.body
+                        self._game.step()
+                        accumulator -= MOVE_MS
+                        if self._game.status != GameStatus.RUNNING:
+                            accumulator = 0
+                            self._previous_body = self._game.snake.body
+                            break
+                
+                self._render(screen, accumulator / MOVE_MS)
+        finally:
+            pygame.quit()
+
+    def _update(self) -> None:
         """
         Updates the game state.
         """
-        mouse_pos = pygame.mouse.get_pos()
-
-        directions = {
-            pygame.K_DOWN: (0, 1),
-            pygame.K_UP: (0, -1),
-            pygame.K_RIGHT: (1, 0),
-            pygame.K_LEFT: (-1, 0)
-        }
-
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                self.state = State.EXIT
-                return
-            
-            if event.type == GAME_OVER_EVENT:
-                self.state = State.GAME_OVER
-                return
-
-            if self.state == State.GAME_OVER and event.type == pygame.KEYDOWN:
+                raise GameExit()
+            if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self.state = State.EXIT
-                    return
-                if event.key == pygame.K_r:
-                    self.state = State.START
-                    self._snake = Snake(Coordinate(5, 5), (1, 0))
-                    self._food = Food(Coordinate(8, 8))
-                    self._score = 0
-                    self._queued_direction = None
+                    raise GameExit()
 
-            if self.state == State.MENU and event.type == pygame.MOUSEBUTTONDOWN:
-                if event.button == 1: # left click
-                    if self._play_btn.collidepoint(mouse_pos):
-                        self.state = State.RUNNING
-                    elif self._quit_btn.collidepoint(mouse_pos):
-                        self.state = State.EXIT
-                        return
-
-            if self.state == State.RUNNING:
+            if self._game.status == GameStatus.RUNNING:
                 if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
-                        self.state = State.MENU
-                    candidate = directions.get(event.key)
-                    if candidate and self._queued_direction is None:
-                        current = self._snake.direction
-                        opposite = (-current[0], -current[1])
-                        if candidate != current and candidate != opposite:
-                            self._queued_direction = candidate
+                    candidate = None
+                    match event.key:
+                        case pygame.K_LEFT:
+                            candidate = Direction.LEFT
+                        case pygame.K_UP:
+                            candidate = Direction.UP
+                        case pygame.K_RIGHT:
+                            candidate = Direction.RIGHT
+                        case pygame.K_DOWN:
+                            candidate = Direction.DOWN
+                        case _:
+                            candidate = None
 
-            if self.state == State.START and event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
-                    self.state = State.EXIT
-                    return
-                if event.key == pygame.K_SPACE:
-                    self.state = State.RUNNING
+                    if candidate:
+                        x, y = self._game.snake.direction.value
+                        nx, ny = candidate.value
+                        if not (-x == nx and -y == ny):
+                            self._pending_direction = candidate
 
-    def _render(self: Engine) -> None:
+            if self._game.status == GameStatus.READY:
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
+                    self._game.start()
+
+    def _render(self, screen: pygame.Surface, alpha: float) -> None:
         """
-        Renders the game.
+        Renders the game on the provided surface.
+
+        :param screen: The Surface to render on.
+        :type screen: pygame.Surface
+        :param alpha: The interpolation factor
+        :type alpha: float
         """
-        self._screen.fill(self._bg.value)
+        screen.fill(self._bg.value)
 
         # Draw the Game Title at the top of the screen, left aligned, offset
-        font = pygame.font.SysFont("Segoe UI Semibold", 40)
-        title_text = font.render("DQN Snake", True, self._fg.value)
-        self._screen.blit(title_text, (OFFSET, 0))
-
-        # Draw the hi-score
-        hi_score_text = font.render(f"High Score: {self._high_score}", True, self._fg.value)
-        self._screen.blit(hi_score_text, (OFFSET + OFFSET + title_text.get_width(), 0))
+        title_text = self._font.render("DQN Snake", True, self._fg.value)
+        screen.blit(title_text, (TILE_SIZE, TILE_SIZE // 2))
 
         # Draw the score opposite the title with offset
-        score_text = font.render(f"Score: {self._score}", True, self._fg.value)
-        self._screen.blit(score_text, (WIN_SIZE - score_text.get_width() - OFFSET, 0))
+        score_text = self._font.render(f"Score: {self._game.score}", True, self._fg.value)
+        screen.blit(score_text, (self._game.width * TILE_SIZE - HUD_HEIGHT * 2, TILE_SIZE // 2))
 
-        if self.state in [ State.RUNNING, State.GAME_OVER ]:
-            # Draw the background and static elements of the game area (grass field)
+        # Draw game area
+        draw_square(
+            screen,
+            Colors.GRASS,
+            0,
+            HUD_HEIGHT,
+            self._game.width * self._game.height * TILE_SIZE * TILE_SIZE
+        )
+
+        # Draw game objects
+        grew = len(self._game.snake.body) > len(self._previous_body)
+        for idx, seg in enumerate(self._game.snake.body):
+            index = max(0, idx-1) if grew else idx
+            prev = self._previous_body[index]
+            x, y = self._interpolate_position(seg, prev, alpha)
             draw_square(
-                self._screen,
-                Colors.GRASS,
-                OFFSET + LW,
-                OFFSET + LW,
-                WIN_SIZE - 2 * OFFSET - 2 * LW
+                screen,
+                Colors.SNAKE,
+                x,
+                y + HUD_HEIGHT,
+                TILE_SIZE
             )
+        food = self._game.food
+        draw_square(
+            screen,
+            Colors.FOOD,
+            (food.position.x - 1) * TILE_SIZE,
+            (food.position.y - 1) * TILE_SIZE + HUD_HEIGHT,
+            TILE_SIZE
+        )
 
-            # Draw game objects
-            self._snake.draw(self._screen)
-            self._food.draw(self._screen)
+        # draw game over text over the ending game state
+        msg = self._font.render("", True, self._fg.value)
+        match self._game.status:
+            case GameStatus.READY:
+                msg = self._font.render("Press 'Space' to play!", True, self._fg.value)
+            case GameStatus.GAME_OVER:
+                msg = self._font.render("Game Over!", True, self._fg.value)
+            case GameStatus.WON:
+                msg = self._font.render("You Win!", True, self._fg.value)
+            case _: ...
 
-            # Draw the boundaries of the game area (over the snake if it collides)
-            draw_game_box(self._screen, self._fg, OFFSET, WIN_SIZE, LW)
-
-            # draw game over text over the ending game state
-            if self.state == State.GAME_OVER:
-                msg = font.render((txt := "Game Over! Press 'R' to restart!"), True, self._fg.value)
-                msg_w = WIN_SIZE - len(txt)
-                self._screen.blit(msg, msg.get_rect(center=(msg_w / 2, 300)))
-        elif self.state == State.START:
-            msg = font.render((txt := "Press SPACE to play!"), True, self._fg.value)
-            msg_w = WIN_SIZE - len(txt)
-            self._screen.blit(msg, msg.get_rect(center=(msg_w / 2, 300)))
-        elif self.state == State.MENU:
-            mouse_pos = pygame.mouse.get_pos()
-            draw_button(self._screen, font, self._play_btn, "Play", mouse_pos)
-            draw_button(self._screen, font, self._quit_btn, "Quit", mouse_pos)
+        if self._game.status != GameStatus.RUNNING:
+            screen.blit(msg, msg.get_rect(center=(
+                (self._game.width * TILE_SIZE + TILE_SIZE) // 2,
+                (self._game.height * TILE_SIZE + HUD_HEIGHT) // 3
+            )))
 
         pygame.display.flip()  # Update the display with the rendered frame
+
+    def _interpolate_position(
+            self, current: Coordinate, previous: Coordinate, alpha: float
+        ) -> tuple[int, int]:
+        """
+        Interpolates the Snake's position for smooth rendering during movement.
+
+        :param current: The current Snake position
+        :type current: Coordinate
+        :param previous: The previous Snake position
+        :type previous: Coordinate
+        :param alpha: The interpolation factor
+        :type alpha: float
+        """
+        px = (previous.x - 1) * TILE_SIZE
+        cx = (current.x - 1) * TILE_SIZE
+        py = (previous.y - 1) * TILE_SIZE
+        cy = (current.y - 1) * TILE_SIZE
+        return (
+            round(px + alpha * (cx - px)),
+            round(py + alpha * (cy - py))
+        )
 
 if __name__ == '__main__':
     assert False, "This file is not intended to be run directly."

@@ -7,14 +7,21 @@
 
 # imports
 from core.engine import Engine
+from core.objects import Game, Snake, Food, Coordinate, Direction
+
+import random
 
 def main() -> None:
     """
     Main Program Entry Point
     """
-    e = Engine()
+    e = Engine(Game(
+        20,
+        20,
+        Snake(Coordinate(5, 5), Direction.RIGHT),
+        Food(Coordinate(8, 8), random.Random())
+    ))
     e.run()
-    e.update_high_score()
 
 if __name__ == '__main__':
     main()
