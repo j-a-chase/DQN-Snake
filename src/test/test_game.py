@@ -430,32 +430,32 @@ def test_reset_invalid():
     assert g.width == 20
     assert g.height == 20
 
-def test_is_valid_move():
+def testis_valid_move():
     # setup
     g = Game(20, 20, BasicSnake(), BasicFood())
 
     # execute / verify
     dx, dy = g.snake.direction.value
-    assert g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._body = [Coordinate(20, 5)]
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._body = [Coordinate(5, 20)]
     dx, dy = Direction.DOWN.value
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._body = [Coordinate(1, 5)]
     dx, dy = Direction.LEFT.value
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._body = [Coordinate(5, 1)]
     dx, dy = Direction.UP.value
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake.grow()
     g.snake._body = [Coordinate(5, 5), Coordinate(6, 5), Coordinate(6, 4), Coordinate(5, 4)]
     dx, dy = Direction.UP.value
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._growth_pending = 0
-    assert g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert g.is_valid_move(g.snake.head.translate(dx, dy))
     g.snake._body = [Coordinate(5, 5), Coordinate(6, 5), Coordinate(6, 4), Coordinate(5, 4), Coordinate(4, 4)]
-    assert not g._is_valid_move(g.snake.head.translate(dx, dy))
+    assert not g.is_valid_move(g.snake.head.translate(dx, dy))
 
 @pytest.mark.parametrize("start, finish, direction", [
     (Coordinate(19, 19), Coordinate(20, 19), Direction.RIGHT),

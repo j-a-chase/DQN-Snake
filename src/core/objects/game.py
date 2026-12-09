@@ -129,7 +129,7 @@ class Game:
 
         dx, dy = self._snake.direction.value
         next_move = self._snake.head.translate(dx, dy)
-        if not self._is_valid_move(next_move):
+        if not self.is_valid_move(next_move):
             self._status = GameStatus.GAME_OVER
             return
         
@@ -188,7 +188,7 @@ class Game:
         self._score = 0
         self._status = GameStatus.READY
 
-    def _is_valid_move(self, move: Coordinate) -> bool:
+    def is_valid_move(self, move: Coordinate) -> bool:
         """
         Determines if a provided move is valid within game rule constraints.
 
