@@ -19,7 +19,7 @@ if __name__ == "__main__":
 
     cov = Coverage(
         data_file=None,
-        source=["src/core"],
+        source=["src/core", "src/ai"],
         branch=True
     )
     cov.exclude("if __name__ == .__main__.:")
